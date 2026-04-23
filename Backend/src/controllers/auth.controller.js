@@ -42,7 +42,12 @@ async function registerUserController(req, res) {
         { expiresIn: "1d" }
     )
 
-    res.cookie("token", token)
+    // res.cookie("token", token)
+    res.cookie("token", token, {
+    httpOnly: true,      // ✅ JS se access nahi hoga
+    sameSite: "lax",     // ✅ cross-site cookies
+    maxAge: 24 * 60 * 60 * 1000 // ✅ 1 din
+})
 
 
     res.status(201).json({

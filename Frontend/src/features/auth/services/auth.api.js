@@ -9,7 +9,7 @@ const api = axios.create({
 export async function register({ username, email, password }) {
 
     try {
-        const response = await api.post("/api/auth/Register", {
+        const response = await api.post("/api/auth/register", {
             username, email, password
         })
 
@@ -18,7 +18,7 @@ export async function register({ username, email, password }) {
     } catch (err) {
 
         console.log(err)
-
+        throw err
     }
 
 }
@@ -27,7 +27,7 @@ export async function login({ email, password }) {
 
     try {
 
-        const response = await api.post("/api/auth/Login", {
+        const response = await api.post("/api/auth/login", {
             email, password
         })
 
@@ -35,6 +35,7 @@ export async function login({ email, password }) {
 
     } catch (err) {
         console.log(err)
+        throw err
     }
 
 }
@@ -42,12 +43,13 @@ export async function login({ email, password }) {
 export async function logout() {
     try {
 
-        const response = await api.get("/api/auth/Logout")  
+        const response = await api.get("/api/auth/logout")  
         return response.data
 
     } 
     catch (err) {
         console.log(err);
+        throw err;
     }
 }
 
@@ -61,6 +63,7 @@ export async function getMe() {
 
     } catch (err) {
         console.log(err)
+        throw err
     }
 
 }

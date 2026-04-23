@@ -5,18 +5,25 @@ import { useNavigate } from 'react-router'
 
 const Home = () => {
 
-    const { loading, generateReport,reports } = useInterview()
-    const [ jobDescription, setJobDescription ] = useState("")
-    const [ selfDescription, setSelfDescription ] = useState("")
+    const { loading, generateReport, reports } = useInterview()
+    const [jobDescription, setJobDescription] = useState("")
+    const [selfDescription, setSelfDescription] = useState("")
+    const [resumeFile, setResumeFile] = useState(null) // ✅ file state
     const resumeInputRef = useRef()
 
     const navigate = useNavigate()
 
     const handleGenerateReport = async () => {
-        const resumeFile = resumeInputRef.current.files[ 0 ]
-        const data = await generateReport({ jobDescription, selfDescription, resumeFile })
-        navigate(`/interview/${data._id}`)
+        const data = await generateReport({ jobDescription, selfDescription, resumeFile }) // ✅ state se lo
+        if (!data) {
+            alert("Something went wrong. Please try again.")
+            return
+        
     }
+    
+    navigate(`/interview/${data._id}`)
+    };
+
 
     if (loading) {
         return (
@@ -54,7 +61,7 @@ const Home = () => {
                             placeholder={`Paste the full job description here...\ne.g. 'Senior Frontend Engineer at Google requires proficiency in React, TypeScript, and large-scale system design...'`}
                             maxLength={5000}
                         />
-                        <div className='char-counter'>0 / 5000 chars</div>
+                        <div className='char-counter'>{jobDescription.length} / 5000 chars</div> {/* ✅ live counter */}
                     </div>
 
                     {/* Vertical Divider */}
@@ -79,10 +86,43 @@ const Home = () => {
                                 <span className='dropzone__icon'>
                                     <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="16 16 12 12 8 16" /><line x1="12" y1="12" x2="12" y2="21" /><path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3" /></svg>
                                 </span>
-                                <p className='dropzone__title'>Click to upload or drag &amp; drop</p>
-                                <p className='dropzone__subtitle'>PDF or DOCX (Max 5MB)</p>
-                                <input ref={resumeInputRef} hidden type='file' id='resume' name='resume' accept='.pdf,.docx' />
+
+                                {/* ✅ file select hone ke baad naam dikhao */}
+                                {resumeFile ? (
+                                    <>
+                                        <p className='dropzone__title' style={{ color: '#22c55e' }}>✅ {resumeFile.name}</p>
+                                        <p className='dropzone__subtitle'>{(resumeFile.size / 1024).toFixed(1)} KB — Click to change</p>
+                                    </>
+                                ) : (
+                                    <>
+                                        <p className='dropzone__title'>Click to upload or drag &amp; drop</p>
+                                        <p className='dropzone__subtitle'>PDF or DOCX (Max 5MB)</p>
+                                    </>
+                                )}
+
+                                <input
+                                    ref={resumeInputRef}
+                                    hidden
+                                    type='file'
+                                    id='resume'
+                                    name='resume'
+                                    accept='.pdf,.docx'
+                                    onChange={(e) => setResumeFile(e.target.files[0])} // ✅ state update
+                                />
                             </label>
+
+                            {/* ✅ file remove button */}
+                            {resumeFile && (
+                                <button
+                                    onClick={() => {
+                                        setResumeFile(null)
+                                        resumeInputRef.current.value = ""
+                                    }}
+                                    style={{ marginTop: '8px', fontSize: '12px', color: '#ef4444', background: 'none', border: 'none', cursor: 'pointer' }}
+                                >
+                                    ✕ Remove file
+                                </button>
+                            )}
                         </div>
 
                         {/* OR Divider */}
@@ -115,6 +155,7 @@ const Home = () => {
                     <span className='footer-info'>AI-Powered Strategy Generation &bull; Approx 30s</span>
                     <button
                         onClick={handleGenerateReport}
+                        disabled={!jobDescription || (!resumeFile && !selfDescription)} // ✅ validation
                         className='generate-btn'>
                         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 17l-6.2 4.3 2.4-7.4L2 9.4h7.6z" /></svg>
                         Generate My Interview Strategy
