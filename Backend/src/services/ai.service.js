@@ -1,69 +1,116 @@
-const { GoogleGenAI } = require("@google/genai")
-const { z } = require("zod")
-const { zodToJsonSchema } = require("zod-to-json-schema")
+const Groq = require("groq-sdk")
 const puppeteer = require("puppeteer")
 
-const ai = new GoogleGenAI({
-    apiKey: process.env.GOOGLE_GENAI_API_KEY
-})
-
-
-const interviewReportSchema = z.object({
-    matchScore: z.number().describe("A score between 0 and 100 indicating how well the candidate's profile matches the job describe"),
-    technicalQuestions: z.array(z.object({
-        question: z.string().describe("The technical question can be asked in the interview"),
-        intention: z.string().describe("The intention of interviewer behind asking this question"),
-        answer: z.string().describe("How to answer this question, what points to cover, what approach to take etc.")
-    })).describe("Technical questions that can be asked in the interview along with their intention and how to answer them"),
-    behavioralQuestions: z.array(z.object({
-        question: z.string().describe("The technical question can be asked in the interview"),
-        intention: z.string().describe("The intention of interviewer behind asking this question"),
-        answer: z.string().describe("How to answer this question, what points to cover, what approach to take etc.")
-    })).describe("Behavioral questions that can be asked in the interview along with their intention and how to answer them"),
-    skillGaps: z.array(z.object({
-        skill: z.string().describe("The skill which the candidate is lacking"),
-        severity: z.enum([ "low", "medium", "high" ]).describe("The severity of this skill gap, i.e. how important is this skill for the job and how much it can impact the candidate's chances")
-    })).describe("List of skill gaps in the candidate's profile along with their severity"),
-    preparationPlan: z.array(z.object({
-        day: z.number().describe("The day number in the preparation plan, starting from 1"),
-        focus: z.string().describe("The main focus of this day in the preparation plan, e.g. data structures, system design, mock interviews etc."),
-        tasks: z.array(z.string()).describe("List of tasks to be done on this day to follow the preparation plan, e.g. read a specific book or article, solve a set of problems, watch a video etc.")
-    })).describe("A day-wise preparation plan for the candidate to follow in order to prepare for the interview effectively"),
-    title: z.string().describe("The title of the job for which the interview report is generated"),
+const groq = new Groq({
+    apiKey: process.env.GROQ_API_KEY
 })
 
 async function generateInterviewReport({ resume, selfDescription, jobDescription }) {
 
+    const prompt = `You are an expert interview coach. Analyze the candidate and job description below, then return a detailed JSON report.
 
-    const prompt = `Generate an interview report for a candidate with the following details:
-                        Resume: ${resume}
-                        Self Description: ${selfDescription}
-                        Job Description: ${jobDescription}
-`
+JOB DESCRIPTION:
+${jobDescription}
 
-    const response = await ai.models.generateContent({
-        model: "gemini-2.0-flash",
-        contents: prompt,
-        config: {
-            responseMimeType: "application/json",
-            responseSchema: zodToJsonSchema(interviewReportSchema),
-        }
-    })
+CANDIDATE RESUME:
+${resume || "Not provided"}
 
-    return JSON.parse(response.text)
+CANDIDATE SELF DESCRIPTION:
+${selfDescription || "Not provided"}
 
+You MUST return a JSON object with EXACTLY these fields populated with real, detailed content:
 
+{
+  "title": "exact job title extracted from the job description",
+  "matchScore": <number between 0-100 based on how well candidate matches>,
+  "technicalQuestions": [
+    {
+      "question": "specific technical question relevant to this role",
+      "intention": "why interviewer asks this - what they want to assess",
+      "answer": "detailed model answer with key points to cover"
+    }
+  ],
+  "behavioralQuestions": [
+    {
+      "question": "behavioral question using STAR method",
+      "intention": "what trait or competency this question assesses",
+      "answer": "how to structure the answer with example talking points"
+    }
+  ],
+  "skillGaps": [
+    {
+      "skill": "specific skill name",
+      "severity": "low"
+    }
+  ],
+  "preparationPlan": [
+    {
+      "day": 1,
+      "focus": "topic to focus on this day",
+      "tasks": ["task 1", "task 2", "task 3"]
+    }
+  ]
 }
 
+STRICT RULES:
+- technicalQuestions MUST have AT LEAST 5 questions
+- behavioralQuestions MUST have AT LEAST 4 questions
+- skillGaps MUST have AT LEAST 3 items
+- preparationPlan MUST have AT LEAST 5 days
+- Every string field must be a plain STRING (not an object, not nested)
+- severity must be exactly one of: "low", "medium", "high"
+- Return ONLY the JSON object, no markdown, no explanation, no code blocks`
 
+    const response = await groq.chat.completions.create({
+        model: "llama-3.3-70b-versatile",
+        messages: [
+            {
+                role: "system",
+                content: "You are an expert interview coach and career advisor. You always respond with valid JSON only. Never use markdown code blocks. Never return empty arrays. Always populate all fields with detailed, relevant content."
+            },
+            {
+                role: "user",
+                content: prompt
+            }
+        ],
+        temperature: 0.7,
+        max_tokens: 8000,
+        response_format: { type: "json_object" }
+    })
+
+    const text = response.choices[0].message.content
+    console.log("Groq raw response (first 500 chars):", text.slice(0, 500))
+
+    let parsed
+    try {
+        parsed = JSON.parse(text)
+    } catch (e) {
+        const match = text.match(/\{[\s\S]*\}/)
+        if (match) {
+            parsed = JSON.parse(match[0])
+        } else {
+            throw new Error("Failed to parse Groq response as JSON: " + e.message)
+        }
+    }
+
+    // Validate arrays are populated
+    if (!parsed.technicalQuestions || parsed.technicalQuestions.length === 0) {
+        throw new Error("AI returned empty technicalQuestions — retrying may help")
+    }
+
+    return parsed
+}
 
 async function generatePdfFromHtml(htmlContent) {
-    const browser = await puppeteer.launch()
-    const page = await browser.newPage();
+    const browser = await puppeteer.launch({
+        args: ["--no-sandbox", "--disable-setuid-sandbox"]
+    })
+    const page = await browser.newPage()
     await page.setContent(htmlContent, { waitUntil: "networkidle0" })
 
     const pdfBuffer = await page.pdf({
-        format: "A4", margin: {
+        format: "A4",
+        margin: {
             top: "20mm",
             bottom: "20mm",
             left: "15mm",
@@ -72,45 +119,54 @@ async function generatePdfFromHtml(htmlContent) {
     })
 
     await browser.close()
-
     return pdfBuffer
 }
 
 async function generateResumePdf({ resume, selfDescription, jobDescription }) {
 
-    const resumePdfSchema = z.object({
-        html: z.string().describe("The HTML content of the resume which can be converted to PDF using any library like puppeteer")
+    const prompt = `Create a professional, ATS-friendly resume in HTML format for this candidate.
+
+JOB DESCRIPTION:
+${jobDescription}
+
+CANDIDATE RESUME/EXPERIENCE:
+${resume || "Not provided"}
+
+CANDIDATE SELF DESCRIPTION:
+${selfDescription || "Not provided"}
+
+Return a JSON object with a single key "html" containing the complete HTML resume as a string.
+The HTML must:
+- Be a complete, self-contained HTML document with inline CSS
+- Look professional and clean
+- Be ATS-friendly and tailored to the job description
+- Be 1-2 pages when printed
+- Use a simple color scheme with dark headings and subtle accents
+- NOT sound AI-generated
+
+Return ONLY: { "html": "<full html string here>" }`
+
+    const response = await groq.chat.completions.create({
+        model: "llama-3.3-70b-versatile",
+        messages: [
+            {
+                role: "system",
+                content: "You are an expert resume writer. Respond with valid JSON only. The JSON must have exactly one key 'html' containing the complete HTML resume as a string. No markdown, no code blocks."
+            },
+            {
+                role: "user",
+                content: prompt
+            }
+        ],
+        temperature: 0.7,
+        max_tokens: 4096,
+        response_format: { type: "json_object" }
     })
 
-    const prompt = `Generate resume for a candidate with the following details:
-                        Resume: ${resume}
-                        Self Description: ${selfDescription}
-                        Job Description: ${jobDescription}
-
-                        the response should be a JSON object with a single field "html" which contains the HTML content of the resume which can be converted to PDF using any library like puppeteer.
-                        The resume should be tailored for the given job description and should highlight the candidate's strengths and relevant experience. The HTML content should be well-formatted and structured, making it easy to read and visually appealing.
-                        The content of resume should be not sound like it's generated by AI and should be as close as possible to a real human-written resume.
-                        you can highlight the content using some colors or different font styles but the overall design should be simple and professional.
-                        The content should be ATS friendly, i.e. it should be easily parsable by ATS systems without losing important information.
-                        The resume should not be so lengthy, it should ideally be 1-2 pages long when converted to PDF. Focus on quality rather than quantity and make sure to include all the relevant information that can increase the candidate's chances of getting an interview call for the given job description.
-                    `
-
-    const response = await ai.models.generateContent({
-        model: "gemini-2.0-flash",
-        contents: prompt,
-        config: {
-            responseMimeType: "application/json",
-            responseSchema: zodToJsonSchema(resumePdfSchema),
-        }
-    })
-
-
-    const jsonContent = JSON.parse(response.text)
-
+    const text = response.choices[0].message.content
+    const jsonContent = JSON.parse(text)
     const pdfBuffer = await generatePdfFromHtml(jsonContent.html)
-
     return pdfBuffer
-
 }
 
 module.exports = { generateInterviewReport, generateResumePdf }
